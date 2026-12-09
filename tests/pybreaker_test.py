@@ -1144,6 +1144,31 @@ class CircuitBreakerThreadsTestCase(unittest.TestCase):
         self._start_threads(trigger_failure, 5)
         assert state_listener._count == 1
 
+    def test_half_open_generator_call_thread_safety(self):
+        """CircuitBreaker: it should allow only one trial call through
+        calling() when the circuit is half-open.
+        """
+        self.breaker = CircuitBreaker(fail_max=1, reset_timeout=0.01)
+
+        self.breaker.open()
+        sleep(0.01)
+
+        started = []
+        overlapped = []
+
+        def trial():
+            with self.breaker.calling():
+                started.append(1)
+                # hold the trial call so other threads arrive while it runs
+                sleep(0.05)
+                if len(started) > 1:
+                    overlapped.append(1)
+                started.pop()
+
+        self._start_threads(trial, 5)
+        assert not overlapped
+        assert self.breaker.current_state == "closed"
+
     def test_fail_max_thread_safety(self):
         """CircuitBreaker: it should not allow more failed calls than
         'fail_max' setting.
