@@ -248,7 +248,20 @@ class CircuitBreaker:
         implemented by the current state of this circuit breaker.
         """
         with self._lock:
-            return self.state.call(func, *args, **kwargs)
+            ret = self.state.call(func, *args, **kwargs)
+            if isinstance(ret, types.GeneratorType):
+                return self._locked_generator(ret)
+            return ret
+
+    def _locked_generator(self, wrapped_generator: Generator) -> Generator:
+        """Yield from `wrapped_generator` while holding the lock.
+
+        Guarded blocks executed through generators get the same mutual
+        exclusion as regular calls, so only one trial call runs while the
+        circuit is half-open.
+        """
+        with self._lock:
+            yield from wrapped_generator
 
     @contextlib.contextmanager
     def calling(self) -> Any:
