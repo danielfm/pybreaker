@@ -1,6 +1,12 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+* Added the ``CircuitBreaker.time_until_half_open`` property, which reports how
+  long an open circuit still has to wait before it may go half-open
+
 Version 1.4.0 (July 6, 2025)
 
 * Add success_threshold parameter (Thanks @sideshowbandana)
