@@ -1,6 +1,6 @@
 import unittest
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import sleep
 from unittest import mock
 
@@ -450,6 +450,46 @@ class CircuitBreakerConfigurationTestCase:
         assert self.breaker.reset_timeout == 60
         self.breaker.reset_timeout = 30
         assert self.breaker.reset_timeout == 30
+
+    def test_time_until_half_open_when_closed(self):
+        """CircuitBreaker: it should report no remaining time while closed."""
+        assert self.breaker.time_until_half_open == timedelta(0)
+
+    def test_time_until_half_open_when_open(self):
+        """CircuitBreaker: it should report the time left before half-open."""
+        self.breaker.reset_timeout = 5
+        self.breaker.open()
+
+        remaining = self.breaker.time_until_half_open
+
+        assert timedelta(0) < remaining <= timedelta(seconds=5)
+
+    def test_time_until_half_open_counts_down(self):
+        """CircuitBreaker: the remaining time should shrink as the timeout elapses."""
+        self.breaker.reset_timeout = 1
+        self.breaker.open()
+        first = self.breaker.time_until_half_open
+
+        sleep(0.2)
+
+        assert self.breaker.time_until_half_open < first
+
+    def test_time_until_half_open_after_timeout_elapsed(self):
+        """CircuitBreaker: it should report no remaining time once the timeout elapsed."""
+        self.breaker.reset_timeout = 0.1
+        self.breaker.open()
+
+        sleep(0.2)
+
+        assert self.breaker.time_until_half_open == timedelta(0)
+
+    def test_time_until_half_open_when_half_open(self):
+        """CircuitBreaker: it should report no remaining time outside the open state."""
+        self.breaker.reset_timeout = 60
+        self.breaker.open()
+        self.breaker.half_open()
+
+        assert self.breaker.time_until_half_open == timedelta(0)
 
     def test_call_with_no_args(self):
         """CircuitBreaker: it should be able to invoke functions with no-args."""
