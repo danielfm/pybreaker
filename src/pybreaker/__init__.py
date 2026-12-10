@@ -201,6 +201,21 @@ class CircuitBreaker:
         return self._state_storage.state
 
     @property
+    def time_until_half_open(self) -> timedelta:
+        """Return the time left before this circuit breaker leaves the "open" state.
+
+        While the circuit is open, calls fail immediately, so the returned value
+        tells how long a caller still has to wait before the circuit may move to
+        "half-open" and let a call through again. Returns a zero ``timedelta``
+        when the circuit is not open, or when the reset timeout has elapsed.
+        """
+        opened_at = self._state_storage.opened_at
+        if self.current_state != STATE_OPEN or opened_at is None:
+            return timedelta(0)
+        deadline = opened_at + timedelta(seconds=self._reset_timeout)
+        return max(deadline - datetime.now(UTC), timedelta(0))
+
+    @property
     def excluded_exceptions(
         self,
     ) -> tuple[type[ExceptionType] | Callable[[Any], bool], ...]:
