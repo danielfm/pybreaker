@@ -321,6 +321,10 @@ change its current state:
     # Get the current state, i.e., 'open', 'half-open', 'closed'
     print(db_breaker.current_state)
 
+    # Get the time left before an open circuit may go half-open (a timedelta,
+    # zero when the circuit is closed, half-open, or the timeout has elapsed)
+    print(db_breaker.time_until_half_open)
+
     # Closes the circuit
     db_breaker.close()
 
