@@ -507,9 +507,20 @@ class CircuitRedisStorage(CircuitBreakerStorage):
         self._initialize_redis_state(self._initial_state)
 
     def _initialize_redis_state(self, state: str) -> None:
-        self._redis.setnx(self._namespace("fail_counter"), 0)
-        self._redis.setnx(self._namespace("success_counter"), 0)
-        self._redis.setnx(self._namespace("state"), state)
+        if self._cluster_mode:
+            # A pipeline has to reach a single node, and these namespaced keys
+            # can land in different slots, so cluster mode keeps one command per
+            # round trip.
+            self._redis.setnx(self._namespace("fail_counter"), 0)
+            self._redis.setnx(self._namespace("success_counter"), 0)
+            self._redis.setnx(self._namespace("state"), state)
+            return
+
+        pipeline = self._redis.pipeline(transaction=False)
+        pipeline.setnx(self._namespace("fail_counter"), 0)
+        pipeline.setnx(self._namespace("success_counter"), 0)
+        pipeline.setnx(self._namespace("state"), state)
+        pipeline.execute()
 
     @property
     def state(self) -> str:
