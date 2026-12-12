@@ -1,6 +1,6 @@
 import unittest
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import sleep
 from unittest import mock
 
@@ -450,6 +450,25 @@ class CircuitBreakerConfigurationTestCase:
         assert self.breaker.reset_timeout == 60
         self.breaker.reset_timeout = 30
         assert self.breaker.reset_timeout == 30
+
+    def test_time_until_half_open(self):
+        """CircuitBreaker: it should report how long an open circuit has left."""
+        assert self.breaker.time_until_half_open == timedelta(0)
+
+        self.breaker.fail_max = 1
+
+        def func():
+            raise ValueError("boom")
+
+        with pytest.raises(CircuitBreakerError):
+            self.breaker.call(func)
+
+        assert self.breaker.current_state == "open"
+        remaining = self.breaker.time_until_half_open
+        assert timedelta(0) < remaining <= timedelta(seconds=self.breaker.reset_timeout)
+
+        self.breaker._state_storage.opened_at -= timedelta(seconds=self.breaker.reset_timeout + 1)
+        assert self.breaker.time_until_half_open == timedelta(0)
 
     def test_call_with_no_args(self):
         """CircuitBreaker: it should be able to invoke functions with no-args."""
