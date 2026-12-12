@@ -1017,6 +1017,24 @@ class CircuitBreakerRedisTestCase(unittest.TestCase, CircuitBreakerStorageBasedT
             assert state.name == "open"
             assert self.breaker.fail_counter == 0
 
+    def test_initialize_redis_state_uses_one_pipeline(self):
+        """CircuitRedisStorage: it should initialise the three keys in one round trip."""
+        self.redis.flushall()
+        with mock.patch.object(self.redis, "pipeline", wraps=self.redis.pipeline) as pipeline:
+            storage = CircuitRedisStorage(STATE_CLOSED, self.redis, namespace="pipelined")
+            assert pipeline.call_count == 1
+        assert storage.state == STATE_CLOSED
+        assert self.redis.get("pipelined:pybreaker:fail_counter") == b"0"
+        assert self.redis.get("pipelined:pybreaker:state") == b"closed"
+
+    def test_initialize_redis_state_cluster_mode_skips_pipeline(self):
+        """CircuitRedisStorage: cluster mode keeps one command per key."""
+        self.redis.flushall()
+        with mock.patch.object(self.redis, "pipeline") as pipeline:
+            storage = CircuitRedisStorage(STATE_OPEN, self.redis, namespace="clustered", cluster_mode=True)
+            pipeline.assert_not_called()
+        assert storage.state == STATE_OPEN
+
     def test_cluster_mode(self):
         self.redis.flushall()
 
