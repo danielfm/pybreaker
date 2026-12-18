@@ -763,6 +763,12 @@ class CircuitBreakerState:
         except StopIteration:
             self._handle_success()
             return
+        except GeneratorExit:
+            # Closing a guarded generator early (e.g. breaking out of a loop
+            # over it, or it being garbage collected) is not a failure of the
+            # guarded operation, so do not touch the counters or listeners.
+            wrapped_generator.close()
+            raise
         except BaseException as e:
             self._handle_error(e, reraise=False)
             wrapped_generator.throw(e)
