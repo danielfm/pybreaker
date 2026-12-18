@@ -159,8 +159,7 @@ class CircuitBreaker:
     def _create_new_state(
         self,
         new_state: str,
-        prev_state: CircuitBreakerState | None = None,
-        notify: bool = False,
+        reset_counters: bool = False,
     ) -> CBStateType:
         """Return state object from state string, i.e., 'closed' -> <CircuitClosedState>."""
         state_map: dict[str, type[CBStateType]] = {
@@ -170,7 +169,7 @@ class CircuitBreaker:
         }
         try:
             cls = state_map[new_state]
-            return cls(self, prev_state=prev_state, notify=notify)
+            return cls(self, reset_counters=reset_counters)
         except KeyError as e:
             msg = "Unknown state {!r}, valid states: {}"
             raise ValueError(msg.format(new_state, ", ".join(state_map))) from e
@@ -191,7 +190,11 @@ class CircuitBreaker:
     def state(self, state_str: str) -> None:
         """Set cached state and notify listeners of newly cached state."""
         with self._lock:
-            self._state = self._create_new_state(state_str, prev_state=self._state, notify=True)
+            prev_state = self._state
+            new_state = self._create_new_state(state_str, reset_counters=True)
+            self._state = new_state
+            for listener in self.listeners:
+                listener.state_change(self, prev_state, new_state)
 
     @property
     def current_state(self) -> str:
@@ -282,7 +285,8 @@ class CircuitBreaker:
         """Open the circuit, e.g., the following calls will immediately fail until timeout elapses."""
         with self._lock:
             self._state_storage.opened_at = datetime.now(UTC)
-            self.state = self._state_storage.state = STATE_OPEN  # type: ignore[assignment]
+            self._state_storage.state = STATE_OPEN
+            self.state = STATE_OPEN  # type: ignore[assignment]
 
             return self._throw_new_error_on_trip
 
@@ -292,13 +296,15 @@ class CircuitBreaker:
         succeeds).
         """
         with self._lock:
-            self.state = self._state_storage.state = STATE_HALF_OPEN  # type: ignore[assignment]
+            self._state_storage.state = STATE_HALF_OPEN
+            self.state = STATE_HALF_OPEN  # type: ignore[assignment]
 
     def close(self) -> None:
         """Close the circuit, e.g. lets the following calls execute as usual."""
         with self._lock:
             self._state_storage.reset_success_counter()  # Reset success counter when closing
-            self.state = self._state_storage.state = STATE_CLOSED  # type: ignore[assignment]
+            self._state_storage.state = STATE_CLOSED
+            self.state = STATE_CLOSED  # type: ignore[assignment]
 
     def __call__(self, *call_args: Any, **call_kwargs: bool) -> Callable:
         """Return a wrapper that calls the function `func` according to the rules
@@ -789,20 +795,14 @@ class CircuitClosedState(CircuitBreakerState):
     def __init__(
         self,
         cb: CircuitBreaker,
-        prev_state: CircuitBreakerState | None = None,
-        notify: bool = False,
+        reset_counters: bool = False,
     ) -> None:
         """Move the given circuit breaker `cb` to the "closed" state."""
         super().__init__(cb, STATE_CLOSED)
-        if notify:
-            # We only reset the counter if notify is True, otherwise the CircuitBreaker
-            # will lose it's failure count due to a second CircuitBreaker being created
-            # using the same _state_storage object, or if the _state_storage objects
-            # share a central source of truth (as would be the case with the redis
-            # storage).
+        if reset_counters:
+            # Only reset the counter on a transition. Initializing a CircuitBreaker
+            # must preserve the failure count in shared storage.
             self._breaker._state_storage.reset_counter()
-            for listener in self._breaker.listeners:
-                listener.state_change(self._breaker, prev_state, self)
 
     def on_failure(self, exc: BaseException) -> None:
         """Move the circuit breaker to the "open" state once the failures threshold is reached."""
@@ -827,16 +827,13 @@ class CircuitOpenState(CircuitBreakerState):
     def __init__(
         self,
         cb: CircuitBreaker,
-        prev_state: CircuitBreakerState | None = None,
-        notify: bool = False,
+        reset_counters: bool = False,
     ) -> None:
         """Move the given circuit breaker `cb` to the "open" state."""
         super().__init__(cb, STATE_OPEN)
-        if notify:
+        if reset_counters:
             # Reset success counter when opening the circuit
             self._breaker._state_storage.reset_success_counter()
-            for listener in self._breaker.listeners:
-                listener.state_change(self._breaker, prev_state, self)
 
     def before_call(self, func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         """After the timeout elapses, move the circuit breaker to the "half-open"
@@ -869,16 +866,13 @@ class CircuitHalfOpenState(CircuitBreakerState):
     def __init__(
         self,
         cb: CircuitBreaker,
-        prev_state: CircuitBreakerState | None,
-        notify: bool = False,
+        reset_counters: bool = False,
     ) -> None:
         """Move the given circuit breaker `cb` to the "half-open" state."""
         super().__init__(cb, STATE_HALF_OPEN)
-        if notify:
+        if reset_counters:
             # Reset success counter when entering half-open state
             self._breaker._state_storage.reset_success_counter()
-            for listener in self._breaker._listeners:
-                listener.state_change(self._breaker, prev_state, self)
 
     def on_failure(self, exc: BaseException) -> NoReturn:
         """Opens the circuit breaker."""
