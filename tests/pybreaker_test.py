@@ -359,6 +359,38 @@ class CircuitBreakerStorageBasedTestCase:
             next(s)
         assert self.breaker.fail_counter == 0
 
+    def test_generator_close_is_not_a_failure(self):
+        """CircuitBreaker: closing a guarded generator early is not a failure."""
+
+        @self.breaker
+        def suc(value):
+            "Docstring"
+            yield value
+            yield value
+
+        generator = suc(True)
+        assert next(generator)
+        generator.close()
+        assert self.breaker.fail_counter == 0
+        assert self.breaker.current_state == "closed"
+
+    def test_generator_close_does_not_open_the_circuit(self):
+        """CircuitBreaker: an early close must not open a fail_max=1 circuit."""
+
+        breaker = CircuitBreaker(fail_max=1, **self.breaker_kwargs)
+
+        @breaker
+        def suc(value):
+            "Docstring"
+            yield value
+            yield value
+
+        generator = suc(True)
+        assert next(generator)
+        generator.close()
+        assert breaker.fail_counter == 0
+        assert breaker.current_state == "closed"
+
     def test_contextmanager(self):
         """CircuitBreaker: it should catch in a with statement"""
 
