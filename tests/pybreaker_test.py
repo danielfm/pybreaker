@@ -508,6 +508,24 @@ class CircuitBreakerConfigurationTestCase:
         ret = yield self.breaker.call(func, a=1, b=2)
         assert {"a": 1, "b": 2} == ret
 
+    def test_state_change_listener_sees_new_state(self):
+        observed = []
+
+        class StateObserver(CircuitBreakerListener):
+            def state_change(self, cb, old_state, new_state):
+                observed.append((old_state.name, new_state.name, cb.current_state, cb.state.name))
+
+        breaker = CircuitBreaker(listeners=[StateObserver()])
+        breaker.open()
+        breaker.half_open()
+        breaker.close()
+
+        assert observed == [
+            ("closed", "open", "open", "open"),
+            ("open", "half-open", "half-open", "half-open"),
+            ("half-open", "closed", "closed", "closed"),
+        ]
+
     def test_add_listener(self):
         """CircuitBreaker: it should allow the user to add a listener at a
         later time.
@@ -915,18 +933,17 @@ class CircuitBreakerTestCase(
             self.breaker._create_new_state("foo")
 
     @mock.patch("pybreaker.CircuitOpenState")
-    def test_notify_not_called_on_init(self, open_state):
+    def test_create_state_without_resetting_counters(self, open_state):
         storage = CircuitMemoryStorage("open")
         breaker = CircuitBreaker(state_storage=storage)
-        open_state.assert_called_once_with(breaker, prev_state=None, notify=False)
+        open_state.assert_called_once_with(breaker, reset_counters=False)
 
     @mock.patch("pybreaker.CircuitOpenState")
-    def test_notify_called_on_state_change(self, open_state):
+    def test_create_state_resets_counters_on_transition(self, open_state):
         storage = CircuitMemoryStorage("closed")
         breaker = CircuitBreaker(state_storage=storage)
-        prev_state = breaker.state
         breaker.state = "open"
-        open_state.assert_called_once_with(breaker, prev_state=prev_state, notify=True)
+        open_state.assert_called_once_with(breaker, reset_counters=True)
 
     def test_failure_count_not_reset_during_creation(self):
         for state in (STATE_OPEN, STATE_CLOSED, STATE_HALF_OPEN):
