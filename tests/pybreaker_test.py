@@ -359,6 +359,37 @@ class CircuitBreakerStorageBasedTestCase:
             next(s)
         assert self.breaker.fail_counter == 0
 
+    def test_generator_closed_early_is_not_a_failure(self):
+        """CircuitBreaker: closing a guarded generator must not count as a failure."""
+
+        @self.breaker
+        def values():
+            "Docstring"
+            yield 1
+            yield 2
+
+        gen = values()
+        assert next(gen) == 1
+        gen.close()
+        assert self.breaker.fail_counter == 0
+        assert self.breaker.current_state == "closed"
+
+        # The wrapped generator is closed too, so its finally block runs.
+        closed = []
+
+        @self.breaker
+        def with_finally():
+            "Docstring"
+            try:
+                yield 1
+            finally:
+                closed.append(True)
+
+        gen = with_finally()
+        next(gen)
+        gen.close()
+        assert closed == [True]
+
     def test_contextmanager(self):
         """CircuitBreaker: it should catch in a with statement"""
 
