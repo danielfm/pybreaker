@@ -763,6 +763,12 @@ class CircuitBreakerState:
         except StopIteration:
             self._handle_success()
             return
+        except GeneratorExit:
+            # A consumer that stops early closes the generator; that is not a
+            # failure of the guarded operation, so the breaker is left alone and
+            # the wrapped generator is closed so its finally blocks run.
+            wrapped_generator.close()
+            raise
         except BaseException as e:
             self._handle_error(e, reraise=False)
             wrapped_generator.throw(e)
