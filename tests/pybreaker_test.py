@@ -359,6 +359,28 @@ class CircuitBreakerStorageBasedTestCase:
             next(s)
         assert self.breaker.fail_counter == 0
 
+    def test_generator_return_value(self):
+        """CircuitBreaker: a guarded generator keeps the value it returns."""
+
+        @self.breaker
+        def rows():
+            "Docstring"
+            yield "row"
+            return {"count": 1}
+
+        def caller(operation):
+            return (yield from operation())
+
+        def drive(gen):
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as stop:
+                return stop.value
+
+        assert drive(caller(rows)) == {"count": 1}
+        assert self.breaker.fail_counter == 0
+
     def test_contextmanager(self):
         """CircuitBreaker: it should catch in a with statement"""
 
